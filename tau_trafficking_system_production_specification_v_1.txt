@@ -1,0 +1,657 @@
+﻿# TAU Trafficking System — Production Specification (v1.0)
+
+> Working title: **Switchboard** (configurable)
+> Owner: TAU Marketing Solutions (Rob Webster)
+> Goal: Automate and accelerate trafficking across digital and linear channels using an LLM-driven orchestration layer that mirrors prior plans, enforces naming standards, and integrates directly with buying platforms.
+
+---
+
+## 1) Scope & Objectives
+
+**Primary outcomes**
+- **Automation:** Create/modify campaigns, insertion orders, line items, ad sets, creatives, audiences, and tracking in multiple platforms from one prompt-driven flow.
+- **Acceleration:** Reduce planner/trafficker setup time by 70–90% via templates, structure mirroring, and intelligent defaults.
+- **Innovation:** Introduce an adaptable “Trafficking Blueprint” that learns from historical set‑ups and prompts advanced, channel‑specific questions only when needed.
+
+**Supported Channels (Phase 1–2)**
+- Digital platforms: **Google Ads, Meta Ads, TikTok, CM360 (Campaign Manager), DV360, The Trade Desk (TTD), Apple Search Ads, Amazon (Prime Video Ads), Snapchat**.
+- Linear/Offline: **Linear TV, OOH, IO Direct (publisher‑direct)**.
+
+**Non‑Goals (v1)**
+- In‑platform creative production (beyond basic transformations and metadata).
+- Real‑time bid optimization (handled by platforms/other TAU tools; this system focuses on trafficking & structure).
+
+---
+
+## 2) Target Users & Permissions
+
+- **Planner/Buyer:** Creates briefs, chooses channels, approves generated structures.
+- **Trafficker/Ad Ops:** Reviews, finalizes, publishes, manages QA.
+- **Client Lead/Account Director:** Read/approve gate, naming rules ownership.
+- **Admin:** Manages platform credentials, templates, and guardrails.
+
+**RBAC**
+- Roles: `admin`, `ops`, `planner`, `viewer`.
+- Object-level access for Clients/Brands/Markets via policy rules.
+
+---
+
+## 3) High-Level Architecture
+
+**Core components**
+1. **LLM Orchestrator**
+   - Interprets prompts, asks follow‑ups, generates a normalized **Trafficking Blueprint** (TBlueprint).
+   - Uses RAG with **Plan Library** (previous media plans & examples) and **Structure Templates**.
+2. **Validation & Guardrails Engine**
+   - Enforces policy (geo/age/alcohol, consent), naming, pacing, budget splits, inventory availability heuristics.
+3. **Channel Adapter Layer**
+   - One adapter per platform; converts TBlueprint → native API calls; handles auth, retries, rate limits, partial rollbacks.
+4. **State & Audit Store** (PostgreSQL + object storage)
+   - Entities, diffs, logs, credentials vault refs, runbooks.
+5. **UI (Web)**
+   - Prompt panel, wizard panels per channel, credentials manager, diff viewer, dry‑run simulator, QA checklist, error console.
+6. **Job Runner**
+   - Idempotent execution pipeline with queues; supports dry‑run/sandbox vs live.
+
+**Data flow (simplified)**
+Prompt → LLM Orchestrator → (RAG) → Draft TBlueprint → Validation → User Review (UI) → Channel Adapters → Platforms → Confirmations → Audit & Links back to plan.
+
+---
+
+## 4) Data Model (key entities)
+
+- **Client**(id, name, vertical, brand_rules)
+- **Brand**(id, client_id, name, markets)
+- **Campaign**(id, brand_id, objective, start_date, end_date, budget_total, naming_convention_id, status)
+- **ChannelSelection**(campaign_id, channel, flighting, budget_split_pct, seat_id, api_key_ref)
+- **Audience**(id, type: custom/lookalike/retargeting/3P, source_id, lookalike_pct, geo, size_est, ttl)
+- **CreativeAsset**(id, type: display/video/ugc/audio, specs, source_uri, approvals)
+- **Tracking**(floodlight/cm360, pixels, events, app_scheme, SKAdNetwork flags)
+- **TBlueprint**(id, campaign_id, jsonb spec, version)
+- **ExecutionRun**(id, blueprint_id, status, per‑channel statuses, errors, platform_ids, timestamps)
+- **Credential**(id, channel, seat_id, vault_path, scopes, owner)
+- **Template**(id, name, channel, jsonb rules, version, locked)
+
+---
+
+## 5) Trafficking Blueprint (TBlueprint) — Canonical Schema
+
+```yaml
+version: 1.0
+campaign:
+  client: Dell
+  brand: XPS
+  objective: Awareness # or DirectResponse
+  dates:
+    start: 2025-11-10
+    end: 2025-12-10
+  budget:
+    total: 500000
+    currency: GBP
+  naming:
+    pattern: "{client}_{brand}_{market}_{obj}_{yy}{mm}{dd}_{chan}_{fmt}_{aud}_{seq}"
+    tokens:
+      market: UK
+      obj: AW # or DR
+channels:
+  - channel: DV360
+    seat_id: "123456"
+    flighting:
+      daily_budget: 10000
+    structure:
+      insertion_orders:
+        - name: "UK Awareness IO"
+          budget: 300000
+          pacing: even
+          line_items:
+            - name: Display Prospecting
+              type: Display
+              formats: [300x250, 728x90, 160x600, 300x600]
+              inventory: OpenExchange
+              bidding: tCPA: null, CPM: 3.5
+              audiences:
+                include: [Prospect_LAL_1%, Prospect_Keywords]
+                exclude: [Site_Converters_30d]
+              tracking:
+                floodlight_activity: ViewThrough
+  - channel: CM360
+    placement_packages: [...]
+  - channel: Meta
+    objective: REACH
+    budget: 120000
+    adsets:
+      - name: Broad Reach
+        placements: auto
+        optimization: reach
+        audiences:
+          include: [LAL_1%_Website]
+          exclude: [Purchasers_180d]
+        creatives:
+          ratios: [1:1, 9:16]
+          text_variants: 3
+          videos: true
+  - channel: LinearTV
+    vendors:
+      - name: Sky Media
+        lines:
+          - "Sky Atlantic Primetime 30s x 50 GRPs"
+      - name: ITV
+        lines:
+          - "ITV1 Evening 30s x 40 GRPs"
+policies:
+  consent:
+    gdpr_consent_required: true
+  brand_safety:
+    garm_tier: standard
+qa_checks:
+  - "No geo mismatch across channels"
+  - "All ad sizes valid per channel"
+```
+
+---
+
+## 6) Prompting & Conversational UX
+
+**Example user prompt**
+> “I’m creating a campaign for Dell. Please set up trafficking in the selected systems for 10 Nov–10 Dec. Goal: Awareness. Budget £500k across DV360, Meta, CM360, and Linear TV. Mirror the last ‘Dell UK Awareness’ plan.”
+
+**System follow‑ups (adaptive)**
+- **Display sizes?** (shows recommended sets by channel; checkbox defaults)
+- **Retargeting depth?** (`homepage_visitors_7/14/30`, `product_viewers`, `cart_abandoners` with toggles)
+- **Lookalikes?** (LAL 1/2/5%, source sets suggested from past plans)
+- **Geo & brand rules confirmation** (markets, exclusions)
+- **Tracking framework** (Floodlight/CM360 activities, UTM standards, SKAN flags for iOS)
+- **Linear vendor lines input** (free‑text box: 1 line per publisher; multi‑line allowed for options)
+
+**LLM behaviors**
+- Summarize assumptions; show **Diff vs Prior Plan**.
+- Ask only high‑impact questions; infer the rest from templates and history.
+- Produce a TBlueprint draft for review, then generate per‑channel checklists before execution.
+
+---
+
+## 7) UI Requirements
+
+- **Campaign Drawer**: Client/Brand, dates, objective (Awareness/DR), market(s), currency, total budget.
+- **Channel Selector**: Tiles for Google Ads, Meta, TikTok, CM360, DV360, TTD, Apple Search Ads, Amazon (Prime Video Ads), Snapchat, Linear TV, OOH, IO Direct; show seat status.
+- **Credentials Panel**: Enter **Seat ID** & **API key** per channel; status pill (connected/sandbox/expired); scope viewer.
+- **LLM Panel**: Prompt box with inline suggestions; history; toggle “Follow‑ups: Auto/Manual”.
+- **Blueprint Viewer**: JSON/YAML + Form view; in‑line validation errors.
+- **Dry‑Run Simulator**: Renders the exact structures that will be created; diff against rules/templates; estimated daily spend coverage.
+- **Execution Console**: Per‑channel progress, API responses, retry/rollback, links to platform objects.
+- **QA Checklist**: Auto and manual checks; sign‑off gate; exportable PDF.
+- **Naming Convention Editor (Admin)**: Token library, case rules, illegal characters by channel; previews.
+- **Templates Library**: Lockable templates with versioning; global and client‑specific.
+
+---
+
+## 8) Channel Specialisations (Essential Fields & Behaviors)
+
+### 8.1 Google Ads
+- **Objects**: Campaigns, Ad Groups, Ads (Search/Performance Max/YouTube), Asset Groups.
+- **Key Fields**: Bidding (tCPA/tROAS/MaxConv/MaxClicks), Networks (Search/Display/Video), Locations, Languages, Ad Schedules.
+- **Audiences**: Customer lists, website visitors, similar segments; exclude converters.
+- **Creative**: RSA assets, headlines/descriptions, YT video IDs.
+- **Notes**: PMax structure templates; URL/UTM rules; negative keyword lists.
+
+### 8.2 Meta Ads
+- **Objects**: Campaign → Ad Set → Ad.
+- **Key Fields**: Objective (REACH/CONVERSIONS), Optimization event, Placements (Auto/Manual), Daily or Lifetime budget, Pacing.
+- **Audiences**: Custom Audiences, LAL %, exclusions; Advantage+ placements.
+- **Creative**: Image/video specs, primary text, headline, CTA; catalog if applicable.
+- **Notes**: Special Ad Categories (credit/housing/employment) guardrails.
+
+### 8.3 TikTok Ads
+- **Objects**: Campaign → Ad Group → Ad.
+- **Key Fields**: Placement, Optimization Goal (Conversion/Reach), Bidding, Creative type (Spark/Non‑Spark), App event mapping.
+- **Audiences**: Pixel based, LAL, interest stacks; iOS 14+ ATT considerations.
+
+### 8.4 CM360 (Campaign Manager)
+- **Objects**: Advertisers, Campaigns, Placements, Creatives, Floodlight config.
+- **Key Fields**: Placement sizes, tags, click & impression trackers; creative assignments.
+- **Notes**: Syncs with DV360/Google Ads where applicable; Floodlight Activities mapping.
+
+### 8.5 DV360
+- **Objects**: Partner/Advertiser → Insertion Orders → Line Items.
+- **Key Fields**: Inventory source (Open/Private Deals/PG/Programmatic Guaranteed), Environment, Creative type, Bidding, Pacing, Frequency caps.
+- **Audiences**: First‑party segments, lookalikes, 3P (provider + fees), retargeting at LI level.
+- **Notes**: Creative association via CM360; Brand Safety (IAS/DoubleVerify) toggles.
+
+### 8.6 The Trade Desk (TTD)
+- **Objects**: Advertiser → Campaigns → Ad Groups → Ads.
+- **Key Fields**: Inventory packages, UID2 usage, capping, premium PMPs.
+- **Audiences**: CRM, site, 3P; lookalike generation.
+- **Notes**: SupplyPath controls, Koa recommendations (opt‑in).
+
+### 8.7 Apple Search Ads
+- **Objects**: Campaigns → Ad Groups → Keywords/Creatives.
+- **Key Fields**: Match types, CPT bids, Search Match, geos, SKAN mapping.
+- **Audiences**: Re‑engagement for existing users; demographic constraints.
+
+### 8.8 Amazon (Prime Video Ads)
+- **Objects**: Orders → Line Items (Video placements).
+- **Key Fields**: Inventory packages, audiences, brand safety; video length specs.
+- **Notes**: Integration surface TBD per partner access.
+
+### 8.9 Snapchat
+- **Objects**: Campaign → Ad Set → Ad.
+- **Key Fields**: Goal (Swipe Up/Conversions), placements, Pixel events.
+
+### 8.10 Linear TV
+- **Input**: Free‑text lines (one per vendor), GRP/Imp targets, dayparts, spots.
+- **Outputs**: IO summary, trafficking instructions PDF, vendor CSV, confirmations tracking.
+- **Notes**: Not executed via API in v1 (unless partner integration available); generate deliverables for vendors.
+
+### 8.11 OOH
+- **Input**: Vendor lines (screen networks, formats, locations), weeks, impressions.
+- **Outputs**: Vendor sheet (CSV/XLSX), map export; proof‑of‑posting ingestion hooks.
+
+### 8.12 IO Direct (Publisher‑Direct)
+- **Input**: One line per publisher, package name, dates, formats, price, deal type (PG/PMP/Direct IO).
+- **Outputs**: PDF IO, email template, tracking macros; optional Prisma export.
+
+---
+
+## 9) Audiences & Retargeting
+
+- **Sources**: Pixel/SDK events, CRM lists, prior converters, platform interactions.
+- **Granularity Controls** (per channel):
+  - Retargeting tiers: 7/14/30/90/180d.
+  - Funnels: homepage → product → cart → purchase.
+  - Windows & recency weighting.
+- **Lookalike Suggestions**: Auto propose LAL 1/2/5% for strongest seeds; estimate reach by market.
+- **Exclusions**: Recent purchasers, opt‑outs, age/legal constraints.
+- **Consent & Privacy**: Enforce GDPR/CCPA flags; SKAN configuration for iOS; CMP integration.
+
+---
+
+## 10) Naming Convention Framework
+
+**Token Library**
+- `{client}`, `{brand}`, `{market}`, `{obj}`, `{goal}`, `{chan}`, `{fmt}`, `{aud}`, `{deal}`, `{flight}`, `{seq}`.
+- Case, delimiter, and max length rules per platform.
+
+**Admin Config**
+- Regex rules per channel; illegal char maps; truncation strategy; previews.
+
+---
+
+## 11) Integrations & Credentials
+
+- **Secrets** stored in a vault (e.g., Azure Key Vault). UI references by alias; rotated via Admin.
+- **Seat ID** and **API Key** per channel. OAuth flows where required.
+- **Sandbox Mode** per platform when available.
+
+**API considerations (per adapter)**
+- Idempotent creation (check‑before‑create).
+- Exponential backoff with jitter; rate‑limit awareness.
+- Partial rollback & resume from checkpoint.
+- Structured error mapping → human‑readable guidance.
+
+---
+
+## 12) Execution Pipeline
+
+1. **Draft**: TBlueprint created; validations run.
+2. **Review**: User accepts; optional edits in form or YAML.
+3. **Dry‑Run**: Simulates platform objects & budgets; lint rules.
+4. **Publish**: Adapters execute; record native IDs.
+5. **Verify**: Fetch reads confirm objects; snapshot links.
+6. **Notify**: Slack/Email summary; QA checklist signed.
+
+**KPIs**: time‑to‑traffic, error rate, setup parity vs template, adherence to naming, audience coverage %, missing assets.
+
+---
+
+## 13) Validation & Guardrails
+
+- **Hard Stops**: Date gaps, budget mismatch, illegal geos/ages, missing tracking.
+- **Warnings**: Overlapping audiences, excessive frequency caps, sparse budgets.
+- **Policy Packs**: Vertical rules (alcohol/finance/pharma), market compliance (COPPA, Gambling Act, HFSS in UK).
+
+---
+
+## 14) Templates & Mirroring
+
+- **Plan Library** stores canonical structures for quick cloning.
+- **Similarity Matching** (LLM + embeddings) proposes the closest historical set‑up.
+- **Diff Engine** displays changes; one‑click “Mirror & Update Dates”.
+
+---
+
+## 15) Linear/IO Deliverables
+
+- **PDF IO** with signatures, T&Cs blocks.
+- **CSV/XLSX** vendor sheets per spec.
+- **Email Pack** (templated) to publishers with macros and tags.
+
+---
+
+## 16) Tracking & Measurement
+
+- **CM360 Floodlight** mapping wizard.
+- **UTM Builder**: enforces standard tokens per channel/ad.
+- **App**: SKAN, App Store IDs, event mapping.
+- **Server‑Side**: Support for CAPI/Enhanced Conversions via separate TAU service; surface toggles in UI.
+
+---
+
+## 17) Security, Privacy, Compliance
+
+- SSO (SAML/OIDC); role‑based scoping by client.
+- Audit trails: who prompted, edits, publishes, platform diffs.
+- Data residency options (EU/UK); PII handling minimal; hashed IDs.
+- DPIA templates; consent flag propagation.
+
+---
+
+## 18) Observability & Support
+
+- Structured logs (OpenTelemetry), per‑adapter metrics, SLA dashboards.
+- Run replays; redaction for support.
+- Health checks & rate‑limit monitors.
+
+---
+
+## 19) Non‑Functional Requirements
+
+- **Availability**: 99.9%.
+- **Throughput**: ≥ 50 parallel executions; back‑pressure queues.
+- **Latency**: First draft TBlueprint ≤ 10s; publish varied by API limits.
+- **Cost**: LLM token budgets per run; caching for RAG.
+
+---
+
+## 20) Tech Stack (suggested)
+
+- **Backend**: Python (FastAPI), Queue (Celery/Redis), PostgreSQL, object store.
+- **LLM**: OpenAI GPT‑x with function calling; embeddings for RAG; guardrails library.
+- **UI**: React/Next.js, Tailwind, shadcn/ui; JSON form renderer (Zod schema).
+- **Infra**: Azure (AKS or App Service), Key Vault, App Insights.
+
+---
+
+## 21) Example: Prompt → Follow‑ups → Blueprint (Condensed)
+
+**Prompt**
+"I’m creating a campaign for Dell UK, Awareness, 10 Nov–10 Dec, £500k. Channels: DV360, Meta, CM360, Linear TV. Mirror last Dell UK Awareness plan."
+
+**LLM Follow‑ups (auto)**
+- Recommend display sizes: `[300x250, 300x600, 728x90, 970x250]` (DV360/CM360).
+- Retargeting tiers: `14/30/90d`; LAL `1%/2%` from `Purchasers_180d`.
+- Tracking: Use existing Floodlight config `Dell_UK_Standard`.
+
+**Output**: TBlueprint v1.0 (see schema), ready for review.
+
+---
+
+## 22) QA & UAT Plan
+
+- Golden‑path scripts per channel.
+- Edge‑case library: missing creatives, date overlaps, consent off, expired credentials.
+- UAT sign‑off: parity with 3 historical campaigns (≥ 95% structural match).
+
+---
+
+## 23) Roadmap (Next 90 Days)
+
+1. **MVP**: DV360, CM360, Meta, Linear IO outputs; naming framework; RAG from plan library; dry‑run simulator.
+2. **Phase 2**: Google Ads, TikTok, TTD; advanced audience composer; SKAN wizard.
+3. **Phase 3**: Apple Search Ads, Amazon (Prime Video Ads), Snapchat; offline measurement hooks; Prisma export.
+
+---
+
+## 24) Open Questions (to track)
+
+- Amazon Prime Video Ads API access scope & partner path.
+- Linear TV vendor e‑sign integrations.
+- Preferred audience data providers & costs in DV360/TTD.
+- Importing existing platform structures for true diffing (read‑only sync cadence).
+
+---
+
+## 25) Acceptance Criteria (MVP)
+
+- From a single prompt, system produces a validated TBlueprint with ≤ 3 follow‑ups on average.
+- Successful publish to **CM360, DV360, Meta** in sandbox with real IDs captured; **Linear IO PDF+CSV** exported.
+- Naming convention applied consistently across all created objects.
+- QA checklist exported and signed by Ops.
+
+---
+
+### Appendix A — Validation Rules (excerpt)
+- Budget sum across channels = total budget ±1%.
+- All dates within campaign window; no empty flights.
+- Ad size whitelist per channel; creative/video duration checks.
+- Audience seeds ≥ platform minimums; LALs only proposed where seed ≥ threshold.
+- Legal age/geo constraints enforced by market.
+
+### Appendix B — Error Messages (humanized)
+- *“Your Meta seat is connected but lacks ‘ads_management’ scope — ask an admin to re‑auth.”*
+- *“Floodlight activity ‘Purchase’ missing in CM360 advertiser ‘Dell_UK’. Choose another or create first.”*
+
+### Appendix C — Sample Admin Naming Pattern
+```
+{client}_{brand}_{market}_{obj}_{startYYMM}_{chan}_{fmt}_{aud}_{seq2}
+```
+
+---
+
+> **Deliverable:** This spec defines v1 production scope, data contracts (TBlueprint), UI, adapters, validations, and acceptance criteria to build Switchboard and deliver trafficking automation across priority channels while preserving client‑specific structures and compliance.
+
+
+---
+
+## 0a) Theme: **Lumen Attention Intelligence** (HTML/CSS integration)
+> You shared a local path for a style guide. I can’t read local files, so here’s a compatible, production‑ready theme scaffold that you can tune to match your guide. Paste your brand tokens (colors, fonts, radii, spacing) into the variables below and Cursor will apply them across the prototype.
+
+### Add/replace `frontend/styles.css`
+```css
+:root {
+  /* Brand tokens — replace with your Lumen values */
+  --brand-50:#f5f8ff; --brand-100:#e6eeff; --brand-200:#cddcff; --brand-300:#a9c2ff;
+  --brand-400:#7ea0ff; --brand-500:#547cff; --brand-600:#3a5cf3; --brand-700:#2e47c5;
+  --accent-500:#19c37d; --warning-500:#ffb020; --danger-500:#ff5d5d;
+
+  --bg:#0e0f12;          /* app background */
+  --surface:#14161b;     /* panels/cards */
+  --elev:#191c22;        /* elevated hover */
+  --text:#e7ecf3;        /* primary text */
+  --muted:#9aa7b4;       /* secondary text */
+  --border:#263041;      /* hairline */
+
+  --radius-xs:6px; --radius-sm:10px; --radius-md:16px; --radius-lg:22px;
+  --shadow-sm:0 1px 2px rgba(0,0,0,.25); 
+  --shadow-md:0 6px 20px rgba(0,0,0,.35);
+
+  --font-sans:"Inter", ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+  --fs-xs:11px; --fs-sm:12.5px; --fs-md:14px; --fs-lg:16px; --fs-xl:20px; --fs-2xl:28px;
+  --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-5:20px; --space-6:24px; --space-8:32px;
+}
+
+* { box-sizing: border-box; }
+html, body { height:100%; }
+body { margin:0; background:var(--bg); color:var(--text); font-family:var(--font-sans); font-size:var(--fs-md); }
+
+/* Layout */
+.container { max-width:1180px; margin:0 auto; padding:var(--space-6); }
+.grid { display:grid; gap:var(--space-6); }
+.grid-2 { grid-template-columns: 1.2fr .8fr; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-lg); box-shadow:var(--shadow-sm); }
+.card-header { padding:var(--space-5) var(--space-6) var(--space-3); border-bottom:1px solid var(--border); font-size:var(--fs-lg); font-weight:600; }
+.card-body { padding:var(--space-6); }
+
+/* Typography */
+.h1 { font-size:var(--fs-2xl); font-weight:700; letter-spacing:.2px; }
+.subtle { color:var(--muted); }
+
+/* Inputs */
+.input, textarea, select { width:100%; background:#0c0e12; color:var(--text); border:1px solid var(--border); border-radius:var(--radius-sm); padding:10px 12px; outline:none; }
+.input:focus, textarea:focus, select:focus { border-color:var(--brand-500); box-shadow:0 0 0 3px rgba(84,124,255,.2); }
+.label { display:block; color:var(--muted); font-size:var(--fs-sm); margin-bottom:6px; }
+.row { display:flex; gap:var(--space-4); align-items:center; }
+
+/* Buttons */
+.btn { display:inline-flex; align-items:center; gap:10px; padding:10px 14px; border-radius:var(--radius-md); border:1px solid var(--border); background:var(--elev); color:var(--text); cursor:pointer; text-decoration:none; }
+.btn:hover { background:#1b2028; }
+.btn-primary { background:linear-gradient(180deg, var(--brand-500), var(--brand-600)); border-color:transparent; }
+.btn-primary:hover { filter:brightness(1.05); }
+.btn-ghost { background:transparent; }
+.btn-success { background:var(--accent-500); border-color:transparent; color:#07130c; }
+.btn-danger { background:var(--danger-500); border-color:transparent; }
+
+/* Chips & badges */
+.chip { display:inline-flex; align-items:center; gap:8px; padding:6px 10px; border-radius:999px; background:#0f131a; border:1px solid var(--border); font-size:var(--fs-sm); }
+.chip .dot { width:8px; height:8px; border-radius:50%; background:var(--brand-500); }
+
+/* Tables */
+.table { width:100%; border-collapse:collapse; }
+.table th, .table td { padding:10px 12px; border-bottom:1px solid var(--border); text-align:left; }
+.table th { color:var(--muted); font-weight:500; }
+
+/* Code & YAML panes */
+.code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace; font-size:12.5px; background:#0a0c10; border:1px solid var(--border); border-radius:var(--radius-sm); padding:12px; overflow:auto; }
+
+/* Key checks list */
+.checks { display:grid; gap:8px; }
+.check { display:flex; gap:10px; align-items:center; padding:10px 12px; background:#0f1319; border:1px solid var(--border); border-radius:var(--radius-sm); }
+.check.pass { border-color:rgba(25,195,125,.35); }
+.check.fail { border-color:rgba(255,93,93,.35); }
+
+/* Top nav */
+.nav { position:sticky; top:0; z-index:10; backdrop-filter:saturate(120%) blur(6px); background:linear-gradient(180deg, rgba(14,15,18,.9), rgba(14,15,18,.6)); border-bottom:1px solid var(--border); }
+.nav-inner { max-width:1180px; margin:0 auto; display:flex; align-items:center; justify-content:space-between; padding:14px 24px; }
+.logo { font-weight:700; letter-spacing:.2px; }
+.status { display:flex; gap:10px; align-items:center; }
+.status .chip { background:#0b0f15; }
+```
+
+### Update `frontend/index.html` (structure using the theme)
+```html
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Switchboard · Lumen Theme</title>
+  <link rel="stylesheet" href="/styles.css"/>
+</head>
+<body>
+  <header class="nav">
+    <div class="nav-inner">
+      <div class="logo">Switchboard</div>
+      <div class="status">
+        <span class="chip"><span class="dot"></span> Demo mode</span>
+        <a class="btn btn-ghost" href="#docs">Docs</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container grid grid-2">
+    <section class="card">
+      <div class="card-header">Brief</div>
+      <div class="card-body">
+        <label class="label">Client</label>
+        <select id="client" class="input"><option value="dell">Dell</option></select>
+
+        <label class="label" style="margin-top:12px">Prompt</label>
+        <textarea id="prompt" rows="5" class="input" placeholder="Create Dell UK Awareness 10 Nov–10 Dec. Budget £500k. DV360, CM360, Meta, Linear TV. Mirror 'Dell UK Awareness Q3'."></textarea>
+
+        <div class="row" style="margin-top:12px">
+          <button id="resolve" class="btn btn-primary">Resolve</button>
+          <button id="loadPrior" class="btn">Load prior plan</button>
+        </div>
+
+        <div id="delta" style="margin-top:16px"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">Resolved Config</div>
+      <div class="card-body">
+        <pre id="resolved" class="code">Resolved config will appear here…</pre>
+        <div class="row" style="margin-top:12px">
+          <button id="toBlueprint" class="btn">Generate TBlueprint</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">TBlueprint</div>
+      <div class="card-body">
+        <pre id="tblueprint" class="code">—</pre>
+        <div class="row" style="margin-top:12px">
+          <button id="check" class="btn">Run Key Checks</button>
+          <button id="approve" class="btn btn-success">Approve & Export</button>
+        </div>
+        <div id="checks" class="checks" style="margin-top:12px"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">Exports</div>
+      <div class="card-body" id="exports">No exports yet.</div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
+```
+
+### Update `frontend/app.js` (minimal fetch glue)
+```js
+async function post(url, body){
+  const res = await fetch(url,{method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+  return await res.json();
+}
+
+const $ = (id)=>document.getElementById(id);
+
+$("resolve").onclick = async ()=>{
+  const payload = { client_key: $("client").value, prompt: $("prompt").value };
+  const data = await post('/resolve', payload);
+  $("resolved").textContent = JSON.stringify(data, null, 2);
+  // Render delta questions/extras succinctly
+  const q = (data.questions||[]).map(q=>`• ${q.label}${q.required?' *':''}`).join('
+');
+  const ex = (data.extras||[]).map(x=>`○ ${x}`).join('
+');
+  $("delta").innerHTML = `<div class="chip"><span class="dot"></span> Delta</div><pre class="code" style="margin-top:8px">${q}
+${ex}</pre>`;
+}
+
+$("toBlueprint").onclick = async ()=>{
+  const resolved = JSON.parse($("resolved").textContent||'{}');
+  const tb = await post('/tblueprint', resolved);
+  $("tblueprint").textContent = JSON.stringify(tb, null, 2);
+}
+
+$("check").onclick = async ()=>{
+  const tb = JSON.parse($("tblueprint").textContent||'{}');
+  const result = await post('/key_checks', tb);
+  const wrap = $("checks"); wrap.innerHTML='';
+  result.checks.forEach(c=>{
+    const div = document.createElement('div');
+    div.className = `check ${c.status}`;
+    div.innerHTML = `<strong>${c.name}</strong><span class="subtle">— ${c.message}</span>`;
+    wrap.appendChild(div);
+  });
+}
+
+$("approve").onclick = async ()=>{
+  const tb = JSON.parse($("tblueprint").textContent||'{}');
+  const { files } = await post('/export', tb);
+  const out = Object.entries(files||{}).map(([name, path])=>`<div class="row"><span class="chip"><span class="dot"></span>${name}</span><a class="btn" href="${path}" download>Download</a></div>`).join('');
+  $("exports").innerHTML = out || 'No files generated.';
+}
+
+$("loadPrior").onclick = async ()=>{
+  const prior = await (await fetch('/prior/dell')).json();
+  $("prompt").value = "Create Dell UK Awareness 10 Nov–10 Dec. Budget £500k. DV360, CM360, Meta, Linear TV. Mirror 'Dell UK Awareness Q3'.";
+  $("resolved").textContent = JSON.stringify(prior, null, 2);
+}
+```
+
+**Note:** Once you paste your real Lumen tokens, the entire prototype inherits the branding. If you have a CSS file from that guide, drop its variables at the top of `styles.css` and adjust the component selectors minimally.
+

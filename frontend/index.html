@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Auto Trafficker · Switchboard Demo</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body class="bg-slate-50 text-slate-700 font-['Inter']">
+  <div class="min-h-screen flex flex-col">
+    <!-- Top navigation -->
+    <nav class="bg-white border-b shadow-sm">
+      <div class="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
+        <div class="flex items-center gap-6">
+          <img src="/static/tau_logo.png" alt="TAU" class="h-9 hidden sm:block" />
+          <div class="flex flex-col">
+            <span class="text-xl sm:text-2xl font-semibold text-slate-800 tracking-wide">
+              Auto Trafficker
+            </span>
+            <span class="text-xs uppercase tracking-[0.35em] text-teal-600 font-semibold">
+              Switchboard Console
+            </span>
+          </div>
+        </div>
+        <div class="hidden md:flex items-center gap-5 text-sm font-medium">
+          <a href="#" class="text-slate-500 hover:text-teal-600 transition">Overview</a>
+          <a href="#" class="text-slate-500 hover:text-teal-600 transition">Docs</a>
+          <a href="#" class="text-teal-600 border-b-2 border-teal-500 pb-1">Auto Trafficker</a>
+        </div>
+        <div class="text-xs sm:text-sm text-slate-500">Planning Mode</div>
+      </div>
+    </nav>
+
+    <!-- Hero / intro -->
+    <header class="bg-gradient-to-r from-teal-500 to-emerald-500 text-white shadow-md">
+      <div class="max-w-6xl mx-auto px-6 py-10 md:py-14 text-center md:text-left">
+        <h1 class="text-3xl md:text-4xl font-bold tracking-tight mb-3">
+          End-to-end trafficking in minutes.
+        </h1>
+        <p class="text-teal-100 max-w-3xl text-sm md:text-base leading-relaxed">
+          Auto Trafficker mirrors your best-in-class campaigns, checks compliance, and prepares
+          platform-ready blueprints for Google Ads, Meta, CM360, DV360, and The Trade Desk.
+        </p>
+      </div>
+    </header>
+
+    <main class="flex-1">
+      <div class="max-w-6xl mx-auto px-6 py-10 grid lg:grid-cols-[1.15fr,0.85fr] gap-8">
+        <!-- Brief column -->
+        <div class="space-y-6">
+          <section class="bg-white rounded-2xl shadow border border-slate-100">
+            <div class="border-b border-slate-200 px-6 py-4">
+              <h2 class="text-sm uppercase tracking-[0.35em] text-slate-500 font-semibold">
+                Brief
+              </h2>
+            </div>
+            <div class="px-6 py-6 space-y-6">
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div class="col-span-1">
+                  <label class="form-label">Client</label>
+                  <select id="client" class="form-input">
+                    <option value="argos">Argos</option>
+                    <option value="capitalone">Capital One</option>
+                    <option value="dell">Dell</option>
+                    <option value="expedia" selected>Expedia</option>
+                    <option value="midnite">Midnite</option>
+                    <option value="newclient">New Client</option>
+                    <option value="remitly">Remitly</option>
+                    <option value="sainsburys">Sainsburys</option>
+                    <option value="testclient">Test Client</option>
+                  </select>
+                </div>
+                <div class="col-span-1">
+                  <label class="form-label">Objective</label>
+                  <select id="objective" class="form-input">
+                    <option value="Awareness" selected>Awareness</option>
+                    <option value="DirectResponse">Direct Response</option>
+                  </select>
+                </div>
+                <div class="col-span-1">
+                  <label class="form-label">Market</label>
+                  <input id="market" class="form-input" placeholder="e.g. UK" />
+                </div>
+                <div>
+                  <label class="form-label">Start Date</label>
+                  <input id="startDate" type="date" class="form-input" />
+                </div>
+                <div>
+                  <label class="form-label">End Date</label>
+                  <input id="endDate" type="date" class="form-input" />
+                </div>
+                <div>
+                  <label class="form-label">Budget</label>
+                  <input id="budget" class="form-input" placeholder="e.g. 350000" />
+                </div>
+              </div>
+
+              <div>
+                <label class="form-label">Channels</label>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" id="channelGrid">
+                  <label class="channel-pill">
+                    <input type="checkbox" name="channel-select" value="GoogleAdsSearch" checked />
+                    <span>Google Ads (Search)</span>
+                  </label>
+                  <label class="channel-pill">
+                    <input type="checkbox" name="channel-select" value="GoogleAdsYouTube" checked />
+                    <span>Google Ads (YouTube)</span>
+                  </label>
+                  <label class="channel-pill">
+                    <input type="checkbox" name="channel-select" value="Meta" checked />
+                    <span>Meta Ads</span>
+                  </label>
+                  <label class="channel-pill">
+                    <input type="checkbox" name="channel-select" value="CM360" checked />
+                    <span>CM360</span>
+                  </label>
+                  <label class="channel-pill">
+                    <input type="checkbox" name="channel-select" value="DV360" checked />
+                    <span>DV360</span>
+                  </label>
+                  <label class="channel-pill">
+                    <input type="checkbox" name="channel-select" value="TTD" checked />
+                    <span>The Trade Desk</span>
+                  </label>
+                </div>
+              </div>
+
+              <div>
+                <label class="form-label">Planner Prompt</label>
+                <textarea
+                  id="prompt"
+                  class="form-input h-32"
+                  placeholder="Create Expedia UK Awareness 1 Nov-30 Nov. Budget GBP 350k across DV360, CM360, Meta, Google Ads Search/YouTube, TTD. Mirror the prior Expedia UK awareness plan."
+                ></textarea>
+              </div>
+
+              <div>
+                <label class="form-label">Trafficking Instructions (optional)</label>
+                <textarea
+                  id="instructions"
+                  class="form-input h-40"
+                  placeholder="Add DV360/TTD/Search/Meta specifics (tiers, formats, caps, safety, bidding, inventory, etc.)."
+                ></textarea>
+                <p class="text-xs text-slate-400 mt-2">These notes influence the Traffic Specification and the generated Blueprint.</p>
+              </div>
+
+              <div class="flex flex-wrap gap-3">
+                <button id="resolve" class="btn-primary">Resolve Brief</button>
+                <button id="toBlueprint" class="btn-secondary">Generate Blueprint</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="bg-white rounded-2xl shadow border border-slate-100">
+            <div class="border-b border-slate-200 px-6 py-4">
+              <h2 class="section-heading">Traffic Specification</h2>
+            </div>
+            <div id="trafficSpec" class="px-6 py-6 space-y-4 text-sm leading-relaxed">
+              Provide a prompt and resolve it to view the trafficking specification.
+            </div>
+          </section>
+        </div>
+
+        <!-- Blueprint / summary column -->
+        <div class="space-y-6">
+          <section class="bg-white rounded-2xl shadow border border-slate-100">
+            <div class="border-b border-slate-200 px-6 py-4">
+              <h2 class="section-heading">Blueprint</h2>
+            </div>
+            <div class="px-6 py-6 space-y-4">
+              <div>
+                <label class="form-label">Channel Detail</label>
+                <select id="blueprintSelect" class="form-input">
+                  <option value="">Generate a blueprint to review channel configurations.</option>
+                </select>
+              </div>
+              <pre id="blueprintBody" class="code-block blueprint-scroll">No blueprint generated.</pre>
+            </div>
+          </section>
+
+          <section class="bg-white rounded-2xl shadow border border-slate-100">
+            <div class="border-b border-slate-200 px-6 py-4">
+              <h2 class="section-heading">Trafficking Summary</h2>
+            </div>
+            <div id="summary" class="px-6 py-6 text-sm text-slate-500">
+              Generate a blueprint to view the cross-channel summary.
+            </div>
+          </section>
+
+          <section class="bg-white rounded-2xl shadow border border-slate-100">
+            <div class="border-b border-slate-200 px-6 py-4">
+              <h2 class="section-heading">Strategy Summary</h2>
+            </div>
+            <div id="strategy" class="px-6 py-6 text-sm text-slate-500">
+              Add Trafficking Instructions to see a strategy summary.
+            </div>
+          </section>
+
+          <section class="bg-white rounded-2xl shadow border border-slate-100">
+            <div class="border-b border-slate-200 px-6 py-4 flex items-center justify-between">
+              <h2 class="section-heading">Key Check Notes</h2>
+              <span class="text-xs font-medium uppercase tracking-[0.3em] text-slate-400">
+                Compliance
+              </span>
+            </div>
+            <div class="px-6 py-6 space-y-5">
+              <div id="keyNotes" class="text-sm text-slate-500">
+                Run key checks to populate notes.
+              </div>
+              <div class="flex flex-wrap gap-3">
+                <button id="check" class="btn-secondary">Run Key Checks</button>
+                <button id="approve" class="btn-success">Approve</button>
+                <button id="export" class="btn-primary">Export to Platforms</button>
+              </div>
+              <p class="text-xs text-slate-400">
+                Export to Platforms is stubbed for the demo and will surface generated files.
+              </p>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
